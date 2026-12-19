@@ -56,6 +56,28 @@ jobs:
           rm -rf www_raw
           rm -f www/*.dll www/nw.pak www/icudtl.dat www/package.json
 
+      - name: Convert OGG audio to M4A for iOS
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            brew install ffmpeg
+          fi
+          OGG_COUNT=$(find www/data -type f -iname "*.ogg" | wc -l | tr -d ' ')
+          echo "Tim thay $OGG_COUNT file .ogg can chuyen sang .m4a..."
+          if [ "$OGG_COUNT" -gt 0 ]; then
+            find www/data -type f -iname "*.ogg" -print0 | xargs -0 -P 4 -I {} sh -c '
+              f="$1"
+              out="${f%.*}.m4a"
+              if ffmpeg -nostdin -loglevel error -y -i "$f" -vn -c:a aac -b:a 128k -movflags +faststart "$out"; then
+                rm -f "$f"
+              else
+                echo "Loi convert: $f"
+                exit 1
+              fi
+            ' _ {}
+          fi
+          M4A_COUNT=$(find www/data -type f -iname "*.m4a" | wc -l | tr -d ' ')
+          echo "Da chuyen xong! Tong so file .m4a: $M4A_COUNT"
+
       - name: Apply KeyGate & invincibles_1 scenario patch
         run: python3 apply_keygate_patch.py www
 
@@ -63,6 +85,25 @@ jobs:
         run: |
           npx cap add ios
           npx cap sync ios
+
+      - name: Enable iOS audio playback in silent mode
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("ios/App/App/AppDelegate.swift")
+          if p.exists():
+              txt = p.read_text(encoding="utf-8")
+              if "import AVFoundation" not in txt:
+                  txt = txt.replace("import UIKit", "import UIKit\nimport AVFoundation", 1)
+              if "AVAudioSession.sharedInstance()" not in txt:
+                  txt = txt.replace(
+                      "return true",
+                      "try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])\n        try? AVAudioSession.sharedInstance().setActive(true)\n        return true",
+                      1,
+                  )
+              p.write_text(txt, encoding="utf-8")
+              print("[OK] Enabled AVAudioSession playback in AppDelegate.swift")
+          PY
 
       - name: Build unsigned iOS app
         run: |
