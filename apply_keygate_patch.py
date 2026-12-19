@@ -1,0 +1,342 @@
+import os
+import re
+import sys
+
+BASE_DIR = sys.argv[1] if len(sys.argv) > 1 else "www"
+KEY_WEB_URL = "https://get-key.shiroko-1707.workers.dev/"
+KEY_API_URL = "https://keygate-api.shiroko-1707.workers.dev/api/verify"
+CHAT_LINK = "https://t.me/invincibles_1"
+BUNDLE_ID = "com.invincibles.app1"
+
+
+def read_text(path):
+    with open(path, "r", encoding="utf-8", errors="ignore") as f:
+        return f.read()
+
+
+def write_text(path, content):
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(content)
+    print(f"[OK] Patched: {path}")
+
+
+def patch_tb_web():
+    path = os.path.join(BASE_DIR, "data", "others", "plugin", "tb_web", "init.ks")
+    if not os.path.exists(path):
+        print(f"[SKIP] Not found: {path}")
+        return
+    content = f"""[macro name="tb_web"]
+[iscript]
+(function() {{
+  var u = (mp && mp.url) ? String(mp.url) : "{KEY_WEB_URL}";
+  try {{
+    window.open(u, "_blank");
+  }} catch (e) {{}}
+}})();
+[endscript]
+[endmacro]
+
+@return
+"""
+    write_text(path, content)
+
+
+def patch_macro_links():
+    rel_files = [
+        "data/scenario/pre/man_macro.ks",
+        "data/scenario/pre/macro_mod.ks",
+        "data/scenario/pre/macro.ks",
+        "data/scenario/pre/voice_mod.ks",
+        "data/scenario/pre/face.ks",
+    ]
+    url_pattern = re.compile(
+        r'https?://(?:anotepad\.com/note/read/[A-Za-z0-9]+|fnote\.net/notes/[A-Za-z0-9]+)'
+    )
+    for rel in rel_files:
+        path = os.path.join(BASE_DIR, *rel.split("/"))
+        if not os.path.exists(path):
+            print(f"[SKIP] Not found: {path}")
+            continue
+        txt = read_text(path)
+        txt = url_pattern.sub(KEY_WEB_URL, txt)
+
+        if rel.endswith("man_macro.ks"):
+            txt = re.sub(
+                r'\[macro name="noweb"\].*?\[endmacro\]',
+                f'[macro name="noweb"]\n'
+                f'Bạn có thể dùng link bên dưới để vào web lấy key:[r]\n'
+                f'{KEY_WEB_URL}\n'
+                f'[endmacro]',
+                txt,
+                flags=re.DOTALL,
+            )
+        write_text(path, txt)
+
+
+def patch_words():
+    rel_files = [
+        "data/scenario/talk/words.ks",
+        "data/scenario/talk/words - Copy (2).ks",
+    ]
+    new_out_xy_block = f"""*out_xy
+[eval exp="f.ghz_xy=1248"]
+[eval exp="f.save_k='yet'"]
+[call storage="system/plugin.ks"]
+[call storage="system/plugin_third.ks"]
+[random_15][out_xy]
+[cm]
+#Hệ thống
+Nhấn 1 trong 2 nút 'Web lấy key' bên trên để mở trang lấy key:[r]
+[font color="lightsteelblue"]{KEY_WEB_URL}[resetfont][r]
+(Bạn có thể nhấn 'Save game' trước khi ra ngoài trình duyệt để giữ tiến trình).
+[button target="*web_key_anote" graphic="menu/web_key_1.png" x="920" y="100" ]
+[button target="*web_key_fnote" graphic="menu/web_key_2.png" x="920" y="190" ]
+[button target="*save_game" graphic="menu/save_game.png" x="720" y="280" ]
+[chara_mod name="window" time="0" storage="00.png" ]
+[chara_show name="sub" time="0" wait="false" left="0" top="0" zindex=200 ]
+[chara_mod name="sub" time="0" storage="o/sub/edit_key.png" ]
+[edit left=475 top=500 width="400" height="50" name="f.codey" ]
+[button target="*out_xy" graphic="menu/get_key_dc.png" x="230" y="500" ]
+[button storage="translate/fix.ks" target="*code_" graphic="menu/get_key_ok.png" x="920" y="500" ][cancelskip]
+[s]
+
+*save_game
+[cm][eval exp="f.save_k='yet'"]
+[showsave]
+[button target="*web_key_anote" graphic="menu/web_key_1.png" x="920" y="100" ]
+[button target="*web_key_fnote" graphic="menu/web_key_2.png" x="920" y="190" ]
+[chara_mod name="window" time="0" storage="00.png" ]
+[chara_show name="sub" time="0" wait="false" left="0" top="0" zindex=200 ]
+[chara_mod name="sub" time="0" storage="o/sub/edit_key.png" ]
+[edit left=475 top=500 width="400" height="50" name="f.codey" ]
+[button target="*out_xy" graphic="menu/get_key_dc.png" x="230" y="500" ]
+[button storage="translate/fix.ks" target="*code_" graphic="menu/get_key_ok.png" x="920" y="500" ][cancelskip]
+[s]
+
+*web_key_anote
+[cm]
+[tb_web url="{KEY_WEB_URL}" ]
+[jump target="*out_xy1_af"]
+
+*web_key_fnote
+[cm]
+[tb_web url="{KEY_WEB_URL}" ]
+[jump target="*out_xy1_af"]
+
+*out_xy1_af
+[cm]
+[font color="lightsteelblue"]{KEY_WEB_URL}[resetfont][r]
+Game sẽ tự chuyển bạn đến web lấy key hoặc bạn dùng link bên trên.[r]
+Hãy dán key vào ô trên sau khi lấy key và nhấn chọn 'Đã xong'...[p]
+[button target="*web_key_anote" graphic="menu/web_key_1.png" x="920" y="100" ]
+[button target="*web_key_fnote" graphic="menu/web_key_2.png" x="920" y="190" ]
+[button target="*save_game" graphic="menu/save_game.png" x="720" y="280" ]
+[chara_mod name="window" time="0" storage="00.png" ]
+[chara_show name="sub" time="0" wait="false" left="0" top="0" zindex=200 ]
+[chara_mod name="sub" time="0" storage="o/sub/edit_key.png" ]
+[edit left=475 top=500 width="400" height="50" name="f.codey" ]
+[button target="*out_xy" graphic="menu/get_key_dc.png" x="230" y="500" ]
+[button storage="translate/fix.ks" target="*code_" graphic="menu/get_key_ok.png" x="920" y="500" ][cancelskip][s]
+
+"""
+
+    for rel in rel_files:
+        path = os.path.join(BASE_DIR, *rel.split("/"))
+        if not os.path.exists(path):
+            continue
+        txt = read_text(path)
+
+        # Đổi text group facebook -> chat:https://t.me/invincibles_1
+        txt = re.sub(
+            r'facebook:\s*\[font color="lightsteelblue"\]\[r\]Teaching feeling mod by ichibikun\[resetfont\]',
+            f'chat:[font color="lightsteelblue"]{CHAT_LINK}[resetfont]',
+            txt,
+            flags=re.IGNORECASE,
+        )
+        txt = re.sub(
+            r'facebook:\s*\[r\]\[font color="lightsteelblue"\]Teaching feeling mod by ichibikun\[resetfont\]',
+            f'chat:[font color="lightsteelblue"]{CHAT_LINK}[resetfont]',
+            txt,
+            flags=re.IGNORECASE,
+        )
+
+        # Thay cụm *out_xy ... đến ngay trước *save
+        txt, count = re.subn(
+            r'\*out_xy\b.*?(?=\n\*save\b)',
+            new_out_xy_block.rstrip("\n"),
+            txt,
+            count=1,
+            flags=re.DOTALL,
+        )
+        if count == 0:
+            raise RuntimeError(f"Khong tim thay block *out_xy trong {path}")
+        write_text(path, txt)
+
+
+def patch_fix_ks():
+    path = os.path.join(BASE_DIR, "data", "scenario", "translate", "fix.ks")
+    if not os.path.exists(path):
+        raise RuntimeError(f"Not found: {path}")
+    txt = read_text(path)
+
+    # Đổi text ở *bad_event
+    txt = re.sub(
+        r'Key nhập không đúng\..*?bài ghim\.\[p\]',
+        f'Key nhập không đúng. Bạn hãy vào website [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] '
+        f'hoặc vào group chat:[font color="0x05ffff"]{CHAT_LINK}[resetfont] để lấy key.[p]',
+        txt,
+        flags=re.DOTALL,
+    )
+
+    # Thay toàn bộ phần *code_ bằng hàm gọi API xác thực từ KeyGate.dylib
+    new_code_block = f"""*code_
+[commit][cm]
+#Hệ thống
+Đang xác thực key trên máy chủ, vui lòng chờ...
+[iscript]
+(function() {{
+  var f = TYRANO.kag.stat.f;
+  var rawKey = (f.codey !== undefined && f.codey !== null) ? String(f.codey).trim() : "";
+
+  function kgJump(storage, target) {{
+    TYRANO.kag.stat.is_strong_stop = false;
+    TYRANO.kag.stat.is_wait = false;
+    try {{ TYRANO.kag.layer.showEventLayer(); }} catch (e) {{}}
+    TYRANO.kag.ftag.startTag("jump", {{ storage: storage, target: target }});
+  }}
+
+  if (!rawKey) {{
+    f.code_ss = "non";
+    f.kg_err_msg = "Vui lòng nhập key trước khi xác nhận.";
+    setTimeout(function() {{ kgJump("H/before/reload.ks", "*bad_event_"); }}, 100);
+    return;
+  }}
+
+  var deviceId = "UNKNOWN-IOS-DEVICE";
+  try {{
+    deviceId = localStorage.getItem("kg_device_id");
+    if (!deviceId) {{
+      deviceId = "IOS-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10).toUpperCase();
+      localStorage.setItem("kg_device_id", deviceId);
+    }}
+  }} catch (e) {{}}
+
+  fetch("{KEY_API_URL}", {{
+    method: "POST",
+    headers: {{ "Content-Type": "application/json" }},
+    body: JSON.stringify({{
+      key: rawKey,
+      deviceId: deviceId,
+      bundleId: "{BUNDLE_ID}"
+    }})
+  }})
+  .then(function(res) {{
+    return res.json();
+  }})
+  .then(function(data) {{
+    if (data && data.ok === true) {{
+      f.code_ss = "ful";
+      f.vgf = 100;
+      f.dhf = 100;
+      f.gift = 100;
+      f.pngt = 100;
+      f.sin_t = 100;
+      f.kg_err_msg = "";
+      try {{
+        localStorage.setItem("kg_verified_key", rawKey);
+        if (data.expiresAt !== undefined && data.expiresAt !== null) {{
+          localStorage.setItem("kg_expires_at", String(data.expiresAt));
+        }}
+      }} catch (e) {{}}
+      kgJump("H/before/reload.ks", "*check_event");
+    }} else {{
+      f.code_ss = "non";
+      f.kg_err_msg = (data && data.message) ? String(data.message) : "Key không đúng hoặc đã hết hạn.";
+      kgJump("H/before/reload.ks", "*bad_event_");
+    }}
+  }})
+  .catch(function() {{
+    f.code_ss = "non";
+    f.kg_err_msg = "Không thể kết nối máy chủ. Kiểm tra mạng!";
+    kgJump("H/before/reload.ks", "*bad_event_");
+  }});
+}})();
+[endscript]
+[s]
+"""
+
+    txt, count = re.subn(r'\*code_\b.*', new_code_block, txt, count=1, flags=re.DOTALL)
+    if count == 0:
+        raise RuntimeError("Khong tim thay nhan *code_ trong fix.ks")
+    write_text(path, txt)
+
+
+def patch_reload_ks():
+    path = os.path.join(BASE_DIR, "data", "scenario", "H", "before", "reload.ks")
+    if not os.path.exists(path):
+        raise RuntimeError(f"Not found: {path}")
+    txt = read_text(path)
+
+    new_check_and_bad = f"""*check_event
+[chara_mod name="window" time="0" storage="00.png" ]
+[chara_mod name="sub" time="0" storage="00.png" ]
+[eval exp="f.code_ss='ful'"]
+[vigina]
+[if exp="f.code_w=='event5'"]
+[_]Key đã được xác thực thành công. Toàn bộ nội dung bản full đã mở khóa.[p]
+[eval exp="f.codex=0"]
+[eval exp="f.codey=0"]
+[eval exp="f.codey_=0"]
+[eval exp="f.gh_z=0"]
+[eval exp="f.gh_zx=0"]
+[eval exp="f.code_w=0"]
+[jump storage="intro/event.ks" target="*choice_5x"]
+[else]
+[_]Key đã được xác thực thành công. Toàn bộ nội dung bản full đã mở khóa.[p]
+[eval exp="f.codex=0"]
+[eval exp="f.codey=0"]
+[eval exp="f.codey_=0"]
+[eval exp="f.gh_z=0"]
+[eval exp="f.gh_zx=0"]
+[eval exp="f.code_w=0"]
+[return_bace]
+[endif]
+
+*bad_event
+[cm]
+[_]Key nhập không đúng hoặc đã hết hạn.[r]
+Hãy lấy key tại [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] hoặc tham gia group chat:[font color="0x05ffff"]{CHAT_LINK}[resetfont].[p]
+[if exp="f.code_w=='event5'"]
+[jump storage="talk/words.ks" target="*event5_"][else]
+[jump storage="talk/words.ks" target="*event5_cont"]
+[endif]
+
+*bad_event_
+[cm]
+[_][emb exp="f.kg_err_msg"][r]
+Hãy lấy key tại [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] hoặc tham gia group chat:[font color="0x05ffff"]{CHAT_LINK}[resetfont].[p]
+[eval exp="f.gh_z='non'"]
+[if exp="f.code_w=='event5'"]
+[jump storage="talk/words.ks" target="*event5_"][else]
+[jump storage="talk/words.ks" target="*event5_cont"]
+[endif]"""
+
+    txt, count = re.subn(
+        r'\*check_event\b.*?\*bad_event_\b.*?\[endif\]',
+        new_check_and_bad,
+        txt,
+        count=1,
+        flags=re.DOTALL,
+    )
+    if count == 0:
+        raise RuntimeError("Khong tim thay block *check_event/*bad_event_ trong reload.ks")
+    write_text(path, txt)
+
+
+if __name__ == "__main__":
+    patch_tb_web()
+    patch_macro_links()
+    patch_words()
+    patch_fix_ks()
+    patch_reload_ks()
+    print("=== HOAN TAT VA KEYGATE CHO GAME ===")
