@@ -24,30 +24,36 @@ jobs:
 
       - name: Download and extract www.zip
         env:
-          WWW_URL: ${{ secrets.WWW_URL }}
+          WWW_URL: "https://huggingface.co/datasets/crabking2009/teachingfelling/resolve/main/www.zip"
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
         run: |
-          if [ -n "$HF_TOKEN" ]; then
-            curl -L --fail -H "Authorization: Bearer $HF_TOKEN" "$WWW_URL" -o www.zip
-          else
-            curl -L --fail "$WWW_URL" -o www.zip
+          if [ -z "$HF_TOKEN" ]; then
+            echo "LOI: Chua tao Secret ten HF_TOKEN trong Settings -> Secrets -> Actions!"
+            exit 1
+          fi
+
+          HTTP_CODE=$(curl -sL -w "%{http_code}" -H "Authorization: Bearer $HF_TOKEN" "$WWW_URL" -o www.zip)
+          echo "Ma phan hoi tu Hugging Face: $HTTP_CODE"
+
+          if [ "$HTTP_CODE" -ne 200 ]; then
+            echo "LOI TAI FILE (Ma $HTTP_CODE): 401/403 la sai Token, 404 la www.zip chua duoc Commit len Hugging Face."
+            exit 1
           fi
 
           mkdir -p www_raw www
           unzip -q www.zip -d www_raw
           rm -f www.zip
 
-          # Tự động tìm đúng thư mục chứa index.html kể cả khi nén lồng thư mục
-          INDEX_PATH=$(find www_raw -maxdepth 3 -name "index.html" | head -n 1)
+          INDEX_PATH=$(find www_raw -maxdepth 3 -iname "index.html" | head -n 1)
           if [ -z "$INDEX_PATH" ]; then
-            echo "Khong tim thay index.html trong www.zip!"
+            echo "LOI: Khong tim thay index.html ben trong www.zip!"
+            ls -la www_raw
             exit 1
           fi
+
           SRC_DIR=$(dirname "$INDEX_PATH")
           mv "$SRC_DIR"/* www/
           rm -rf www_raw
-
-          # Dọn lại file thừa Windows nếu còn sót
           rm -f www/*.dll www/nw.pak www/icudtl.dat www/package.json
 
       - name: Generate and sync iOS project
@@ -83,7 +89,6 @@ jobs:
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/App.app Payload/
-          # Dùng mức nén -1 để đóng gói 1.3GB cực nhanh mà không bị timeout
           zip -r -1 invincibles_1.ipa Payload
 
       - name: Upload IPA to GitHub Releases
