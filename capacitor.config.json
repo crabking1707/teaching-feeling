@@ -5,5 +5,10 @@
   "ios": {
     "contentInset": "never",
     "allowsLinkPreview": false
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
   }
 }
