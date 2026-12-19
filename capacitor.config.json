@@ -1,0 +1,9 @@
+{
+  "appId": "com.invincibles.app1",
+  "appName": "invincibles_1",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "never",
+    "allowsLinkPreview": false
+  }
+}
