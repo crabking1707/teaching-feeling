@@ -1,0 +1,94 @@
+name: Build invincibles_1 IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install Capacitor dependencies
+        run: npm install
+
+      - name: Download and extract www.zip
+        env:
+          WWW_URL: ${{ secrets.WWW_URL }}
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+        run: |
+          if [ -n "$HF_TOKEN" ]; then
+            curl -L --fail -H "Authorization: Bearer $HF_TOKEN" "$WWW_URL" -o www.zip
+          else
+            curl -L --fail "$WWW_URL" -o www.zip
+          fi
+
+          mkdir -p www_raw www
+          unzip -q www.zip -d www_raw
+          rm -f www.zip
+
+          # Tự động tìm đúng thư mục chứa index.html kể cả khi nén lồng thư mục
+          INDEX_PATH=$(find www_raw -maxdepth 3 -name "index.html" | head -n 1)
+          if [ -z "$INDEX_PATH" ]; then
+            echo "Khong tim thay index.html trong www.zip!"
+            exit 1
+          fi
+          SRC_DIR=$(dirname "$INDEX_PATH")
+          mv "$SRC_DIR"/* www/
+          rm -rf www_raw
+
+          # Dọn lại file thừa Windows nếu còn sót
+          rm -f www/*.dll www/nw.pak www/icudtl.dat www/package.json
+
+      - name: Generate and sync iOS project
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Build unsigned iOS app
+        run: |
+          if [ -d "ios/App/App.xcworkspace" ]; then
+            xcodebuild -workspace ios/App/App.xcworkspace \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+          else
+            xcodebuild -project ios/App/App.xcodeproj \
+              -scheme App \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO \
+              CODE_SIGNING_REQUIRED=NO \
+              CODE_SIGN_IDENTITY=""
+          fi
+
+      - name: Package invincibles_1.ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/App.app Payload/
+          # Dùng mức nén -1 để đóng gói 1.3GB cực nhanh mà không bị timeout
+          zip -r -1 invincibles_1.ipa Payload
+
+      - name: Upload IPA to GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: invincibles_1 (Build #${{ github.run_number }})
+          files: invincibles_1.ipa
