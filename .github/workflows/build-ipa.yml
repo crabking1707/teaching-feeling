@@ -56,6 +56,9 @@ jobs:
           rm -rf www_raw
           rm -f www/*.dll www/nw.pak www/icudtl.dat www/package.json
 
+      - name: Apply KeyGate & invincibles_1 scenario patch
+        run: python3 apply_keygate_patch.py www
+
       - name: Generate and sync iOS project
         run: |
           npx cap add ios
