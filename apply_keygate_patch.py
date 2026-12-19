@@ -146,7 +146,6 @@ Hãy dán key vào ô trên sau khi lấy key và nhấn chọn 'Đã xong'...[p
             continue
         txt = read_text(path)
 
-        # Đổi text group facebook -> chat:https://t.me/invincibles_1
         txt = re.sub(
             r'facebook:\s*\[font color="lightsteelblue"\]\[r\]Teaching feeling mod by ichibikun\[resetfont\]',
             f'chat:[font color="lightsteelblue"]{CHAT_LINK}[resetfont]',
@@ -160,7 +159,6 @@ Hãy dán key vào ô trên sau khi lấy key và nhấn chọn 'Đã xong'...[p
             flags=re.IGNORECASE,
         )
 
-        # Thay cụm *out_xy ... đến ngay trước *save
         txt, count = re.subn(
             r'\*out_xy\b.*?(?=\n\*save\b)',
             new_out_xy_block.rstrip("\n"),
@@ -179,7 +177,6 @@ def patch_fix_ks():
         raise RuntimeError(f"Not found: {path}")
     txt = read_text(path)
 
-    # Đổi text ở *bad_event
     txt = re.sub(
         r'Key nhập không đúng\..*?bài ghim\.\[p\]',
         f'Key nhập không đúng. Bạn hãy vào website [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] '
@@ -188,7 +185,6 @@ def patch_fix_ks():
         flags=re.DOTALL,
     )
 
-    # Thay toàn bộ phần *code_ bằng hàm gọi API xác thực từ KeyGate.dylib
     new_code_block = f"""*code_
 [commit][cm]
 #Hệ thống
@@ -333,10 +329,113 @@ Hãy lấy key tại [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] hoặc tham
     write_text(path, txt)
 
 
+def patch_ios_audio():
+    # 1. Doi .ogg -> .m4a trong toan bo file kich ban .ks
+    scenario_dir = os.path.join(BASE_DIR, "data", "scenario")
+    ks_patched = 0
+    ogg_re = re.compile(r'\.ogg(?=[\s"\'\]\);]|$)', re.IGNORECASE)
+    for root, _, files in os.walk(scenario_dir):
+        for fn in files:
+            if not fn.lower().endswith(".ks"):
+                continue
+            p = os.path.join(root, fn)
+            txt = read_text(p)
+            new_txt, n = ogg_re.subn(".m4a", txt)
+            if n > 0:
+                write_text(p, new_txt)
+                ks_patched += 1
+    print(f"[OK] Updated .ogg -> .m4a in {ks_patched} scenario files")
+
+    # 2. Doi mediaFormatDefault trong Config.tjs thanh m4a
+    config_path = os.path.join(BASE_DIR, "data", "system", "Config.tjs")
+    if os.path.exists(config_path):
+        cfg = read_text(config_path)
+        cfg = re.sub(
+            r'(;mediaFormatDefault\s*=\s*["\']?)ogg(["\']?)',
+            r'\1m4a\2',
+            cfg,
+            flags=re.IGNORECASE,
+        )
+        write_text(config_path, cfg)
+
+    # 3. Chen hook Audio vao index.html de tu doi .ogg -> .m4a va mo khoa autoplay tren iOS
+    index_path = os.path.join(BASE_DIR, "index.html")
+    if os.path.exists(index_path):
+        html = read_text(index_path)
+        if "__IOS_AUDIO_PATCH__" not in html:
+            audio_script = """<script type="text/javascript">
+/* __IOS_AUDIO_PATCH__ */
+(function() {
+  function fixOgg(url) {
+    return (typeof url === "string") ? url.replace(/\\.ogg(\\?.*)?$/i, ".m4a$1") : url;
+  }
+  var srcDesc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+  if (srcDesc && srcDesc.set) {
+    Object.defineProperty(HTMLMediaElement.prototype, "src", {
+      get: function() { return srcDesc.get.call(this); },
+      set: function(v) { return srcDesc.set.call(this, fixOgg(v)); },
+      configurable: true
+    });
+  }
+  var origSetAttr = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function(name, value) {
+    if (String(name).toLowerCase() === "src" && (this instanceof HTMLMediaElement || this.tagName === "SOURCE")) {
+      value = fixOgg(value);
+    }
+    return origSetAttr.call(this, name, value);
+  };
+  var OrigAudio = window.Audio;
+  if (OrigAudio) {
+    window.Audio = function(src) {
+      return (src !== undefined) ? new OrigAudio(fixOgg(src)) : new OrigAudio();
+    };
+    window.Audio.prototype = OrigAudio.prototype;
+  }
+  var pending = [];
+  var origPlay = HTMLMediaElement.prototype.play;
+  var origPause = HTMLMediaElement.prototype.pause;
+  HTMLMediaElement.prototype.pause = function() {
+    this._kgWantPlay = false;
+    return origPause.apply(this, arguments);
+  };
+  HTMLMediaElement.prototype.play = function() {
+    var self = this;
+    self._kgWantPlay = true;
+    var p = origPlay.apply(self, arguments);
+    if (p && typeof p.catch === "function") {
+      return p.catch(function(err) {
+        if (err && err.name === "NotAllowedError" && self._kgWantPlay) {
+          if (pending.indexOf(self) === -1) pending.push(self);
+        }
+      });
+    }
+    return p;
+  };
+  function unlockAudio() {
+    var list = pending.splice(0, pending.length);
+    list.forEach(function(el) {
+      if (el._kgWantPlay) {
+        try { origPlay.call(el).catch(function() {}); } catch (e) {}
+      }
+    });
+  }
+  window.addEventListener("touchstart", unlockAudio, true);
+  window.addEventListener("click", unlockAudio, true);
+})();
+</script>
+"""
+            if "<head>" in html:
+                html = html.replace("<head>", "<head>\n" + audio_script, 1)
+            else:
+                html = audio_script + html
+            write_text(index_path, html)
+
+
 if __name__ == "__main__":
     patch_tb_web()
     patch_macro_links()
     patch_words()
     patch_fix_ks()
     patch_reload_ks()
-    print("=== HOAN TAT VA KEYGATE CHO GAME ===")
+    patch_ios_audio()
+    print("=== HOAN TAT VA KEYGATE + AM THANH IOS ===")
