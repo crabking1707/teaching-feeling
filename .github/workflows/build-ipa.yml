@@ -164,11 +164,12 @@ jobs:
                   )
               if "supportedInterfaceOrientationsFor" not in txt:
                   idx = txt.rfind("}")
-                  lock_method = """
-    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
-        return .landscape
-    }
-"""
+                  lock_method = (
+                      "\n    func application(_ application: UIApplication, "
+                      "supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {\n"
+                      "        return .landscape\n"
+                      "    }\n"
+                  )
                   if idx != -1:
                       txt = txt[:idx] + lock_method + txt[idx:]
               app_del.write_text(txt, encoding="utf-8")
