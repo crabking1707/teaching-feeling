@@ -1,4 +1,4 @@
-name: Build invincibles_1 IPA
+name: Build Teaching Feeling IPA
 
 on:
   workflow_dispatch:
@@ -78,7 +78,7 @@ jobs:
           M4A_COUNT=$(find www/data -type f -iname "*.m4a" | wc -l | tr -d ' ')
           echo "Da chuyen xong! Tong so file .m4a: $M4A_COUNT"
 
-      - name: Apply KeyGate & invincibles_1 scenario patch
+      - name: Apply KeyGate & scenario patch
         run: python3 apply_keygate_patch.py www
 
       - name: Generate and sync iOS project
@@ -86,13 +86,51 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
-      - name: Lock landscape orientation & enable iOS audio
+      - name: Apply App Icon (1024x1024)
+        run: |
+          ICON_SRC=""
+          for f in icon.png icon.jpg icon.jpeg; do
+            if [ -f "$f" ]; then
+              ICON_SRC="$f"
+              break
+            fi
+          done
+
+          if [ -z "$ICON_SRC" ]; then
+            echo "LOI: Khong tim thay file icon.png hoac icon.jpg o thu muc goc repo!"
+            exit 1
+          fi
+
+          ICON_DIR="ios/App/App/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$ICON_DIR"
+          rm -f "$ICON_DIR"/*.png
+          sips -s format png -z 1024 1024 "$ICON_SRC" --out "$ICON_DIR/AppIcon-512@2x.png"
+
+          cat > "$ICON_DIR/Contents.json" <<'EOF'
+          {
+            "images": [
+              {
+                "filename": "AppIcon-512@2x.png",
+                "idiom": "universal",
+                "platform": "ios",
+                "size": "1024x1024"
+              }
+            ],
+            "info": {
+              "author": "xcode",
+              "version": 1
+            }
+          }
+          EOF
+          echo "[OK] Applied AppIcon from $ICON_SRC"
+
+      - name: Set App Name, Lock Landscape & Enable Audio
         run: |
           python3 - <<'PY'
           import plistlib
           from pathlib import Path
 
-          # 1. Khoa xoay ngang + an thanh trang thai trong Info.plist
+          # 1. Dat ten app + khoa xoay ngang + an thanh trang thai trong Info.plist
           plist_path = Path("ios/App/App/Info.plist")
           if plist_path.exists():
               with plist_path.open("rb") as f:
@@ -101,6 +139,8 @@ jobs:
                   "UIInterfaceOrientationLandscapeLeft",
                   "UIInterfaceOrientationLandscapeRight",
               ]
+              data["CFBundleDisplayName"] = "Teaching Feeling"
+              data["CFBundleName"] = "Teaching Feeling"
               data["UISupportedInterfaceOrientations"] = landscape
               data["UISupportedInterfaceOrientations~ipad"] = landscape
               data["UIRequiresFullScreen"] = True
@@ -108,7 +148,7 @@ jobs:
               data["UIViewControllerBasedStatusBarAppearance"] = False
               with plist_path.open("wb") as f:
                   plistlib.dump(data, f)
-              print("[OK] Locked Landscape + Fullscreen in Info.plist")
+              print("[OK] Set name 'Teaching Feeling' + Locked Landscape in Info.plist")
 
           # 2. Ep khoa xoay ngang va bat loa che do im lang trong AppDelegate.swift
           app_del = Path("ios/App/App/AppDelegate.swift")
@@ -159,15 +199,15 @@ jobs:
               CODE_SIGNING_IDENTITY=""
           fi
 
-      - name: Package invincibles_1.ipa
+      - name: Package Teaching_Feeling.ipa
         run: |
           mkdir -p Payload
           cp -r build/Build/Products/Release-iphoneos/App.app Payload/
-          zip -r -1 invincibles_1.ipa Payload
+          zip -r -1 Teaching_Feeling.ipa Payload
 
       - name: Upload IPA to GitHub Releases
         uses: softprops/action-gh-release@v2
         with:
           tag_name: build-${{ github.run_number }}
-          name: invincibles_1 (Build #${{ github.run_number }})
-          files: invincibles_1.ipa
+          name: Teaching Feeling (Build #${{ github.run_number }})
+          files: Teaching_Feeling.ipa
