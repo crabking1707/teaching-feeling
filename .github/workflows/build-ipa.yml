@@ -86,13 +86,34 @@ jobs:
           npx cap add ios
           npx cap sync ios
 
-      - name: Enable iOS audio playback in silent mode
+      - name: Lock landscape orientation & enable iOS audio
         run: |
           python3 - <<'PY'
+          import plistlib
           from pathlib import Path
-          p = Path("ios/App/App/AppDelegate.swift")
-          if p.exists():
-              txt = p.read_text(encoding="utf-8")
+
+          # 1. Khoa xoay ngang + an thanh trang thai trong Info.plist
+          plist_path = Path("ios/App/App/Info.plist")
+          if plist_path.exists():
+              with plist_path.open("rb") as f:
+                  data = plistlib.load(f)
+              landscape = [
+                  "UIInterfaceOrientationLandscapeLeft",
+                  "UIInterfaceOrientationLandscapeRight",
+              ]
+              data["UISupportedInterfaceOrientations"] = landscape
+              data["UISupportedInterfaceOrientations~ipad"] = landscape
+              data["UIRequiresFullScreen"] = True
+              data["UIStatusBarHidden"] = True
+              data["UIViewControllerBasedStatusBarAppearance"] = False
+              with plist_path.open("wb") as f:
+                  plistlib.dump(data, f)
+              print("[OK] Locked Landscape + Fullscreen in Info.plist")
+
+          # 2. Ep khoa xoay ngang va bat loa che do im lang trong AppDelegate.swift
+          app_del = Path("ios/App/App/AppDelegate.swift")
+          if app_del.exists():
+              txt = app_del.read_text(encoding="utf-8")
               if "import AVFoundation" not in txt:
                   txt = txt.replace("import UIKit", "import UIKit\nimport AVFoundation", 1)
               if "AVAudioSession.sharedInstance()" not in txt:
@@ -101,8 +122,17 @@ jobs:
                       "try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .default, options: [])\n        try? AVAudioSession.sharedInstance().setActive(true)\n        return true",
                       1,
                   )
-              p.write_text(txt, encoding="utf-8")
-              print("[OK] Enabled AVAudioSession playback in AppDelegate.swift")
+              if "supportedInterfaceOrientationsFor" not in txt:
+                  idx = txt.rfind("}")
+                  lock_method = """
+    func application(_ application: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        return .landscape
+    }
+"""
+                  if idx != -1:
+                      txt = txt[:idx] + lock_method + txt[idx:]
+              app_del.write_text(txt, encoding="utf-8")
+              print("[OK] Updated AppDelegate.swift (Landscape lock + Audio)")
           PY
 
       - name: Build unsigned iOS app
@@ -116,7 +146,7 @@ jobs:
               -derivedDataPath build \
               CODE_SIGNING_ALLOWED=NO \
               CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY=""
+              CODE_SIGNING_IDENTITY=""
           else
             xcodebuild -project ios/App/App.xcodeproj \
               -scheme App \
@@ -126,7 +156,7 @@ jobs:
               -derivedDataPath build \
               CODE_SIGNING_ALLOWED=NO \
               CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY=""
+              CODE_SIGNING_IDENTITY=""
           fi
 
       - name: Package invincibles_1.ipa
