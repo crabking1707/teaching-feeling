@@ -2,9 +2,12 @@
   "appId": "com.invincibles.app1",
   "appName": "invincibles_1",
   "webDir": "www",
+  "backgroundColor": "#000000",
   "ios": {
     "contentInset": "never",
-    "allowsLinkPreview": false
+    "allowsLinkPreview": false,
+    "scrollEnabled": false,
+    "backgroundColor": "#000000"
   },
   "plugins": {
     "CapacitorHttp": {
