@@ -11,7 +11,7 @@ BUNDLE_ID = "com.invincibles.app1"
 
 def read_text(path):
     with open(path, "r", encoding="utf-8", errors="ignore") as f:
-        return f.read()
+        return f.read().replace("\r\n", "\n")
 
 
 def write_text(path, content):
@@ -137,7 +137,6 @@ Hãy dán key vào ô trên sau khi lấy key và nhấn chọn 'Đã xong'...[p
 [edit left=475 top=500 width="400" height="50" name="f.codey" ]
 [button target="*out_xy" graphic="menu/get_key_dc.png" x="230" y="500" ]
 [button storage="translate/fix.ks" target="*code_" graphic="menu/get_key_ok.png" x="920" y="500" ][cancelskip][s]
-
 """
 
     for rel in rel_files:
@@ -159,8 +158,9 @@ Hãy dán key vào ô trên sau khi lấy key và nhấn chọn 'Đã xong'...[p
             flags=re.IGNORECASE,
         )
 
+        # Chi khop nhan *out_xy o DAU DONG de khong an nham target="*out_xy"
         txt, count = re.subn(
-            r'\*out_xy\b.*?(?=\n\*save\b)',
+            r'(?m)^\*out_xy\b.*?(?=\n\*save\b)',
             new_out_xy_block.rstrip("\n"),
             txt,
             count=1,
@@ -261,7 +261,7 @@ def patch_fix_ks():
 [s]
 """
 
-    txt, count = re.subn(r'\*code_\b.*', new_code_block, txt, count=1, flags=re.DOTALL)
+    txt, count = re.subn(r'(?m)^\*code_\b.*', new_code_block, txt, count=1, flags=re.DOTALL)
     if count == 0:
         raise RuntimeError("Khong tim thay nhan *code_ trong fix.ks")
     write_text(path, txt)
@@ -274,6 +274,7 @@ def patch_reload_ks():
     txt = read_text(path)
 
     new_check_and_bad = f"""*check_event
+[cm]
 [chara_mod name="window" time="0" storage="00.png" ]
 [chara_mod name="sub" time="0" storage="00.png" ]
 [eval exp="f.code_ss='ful'"]
@@ -317,19 +318,20 @@ Hãy lấy key tại [font color="0x05ffff"]{KEY_WEB_URL}[resetfont] hoặc tham
 [jump storage="talk/words.ks" target="*event5_cont"]
 [endif]"""
 
+    # Chi khop nhan *check_event o DAU DONG de khong an nham [jump target="*check_event"]
     txt, count = re.subn(
-        r'\*check_event\b.*?\*bad_event_\b.*?\[endif\]',
-        new_check_and_bad,
+        r'(?m)^\*check_event\b.*?(?=\n\*menu_button\b)',
+        new_check_and_bad + "\n",
         txt,
         count=1,
         flags=re.DOTALL,
     )
     if count == 0:
-        raise RuntimeError("Khong tim thay block *check_event/*bad_event_ trong reload.ks")
+        raise RuntimeError("Khong tim thay block *check_event trong reload.ks")
     write_text(path, txt)
 
 
-def patch_ios_audio():
+def patch_ios_audio_and_screen():
     # 1. Doi .ogg -> .m4a trong toan bo file kich ban .ks
     scenario_dir = os.path.join(BASE_DIR, "data", "scenario")
     ks_patched = 0
@@ -346,7 +348,7 @@ def patch_ios_audio():
                 ks_patched += 1
     print(f"[OK] Updated .ogg -> .m4a in {ks_patched} scenario files")
 
-    # 2. Doi mediaFormatDefault trong Config.tjs thanh m4a
+    # 2. Config.tjs: doi mediaFormatDefault -> m4a va ScreenRatio -> fit
     config_path = os.path.join(BASE_DIR, "data", "system", "Config.tjs")
     if os.path.exists(config_path):
         cfg = read_text(config_path)
@@ -356,16 +358,51 @@ def patch_ios_audio():
             cfg,
             flags=re.IGNORECASE,
         )
+        cfg = re.sub(
+            r'(;ScreenRatio\s*=\s*["\']?)(?:fix|default)(["\']?)',
+            r'\1fit\2',
+            cfg,
+            flags=re.IGNORECASE,
+        )
         write_text(config_path, cfg)
 
-    # 3. Chen hook Audio vao index.html de tu doi .ogg -> .m4a va mo khoa autoplay tren iOS
+    # 3. index.html: sua viewport + can giua full chieu cao cho iPhone 11 ngang + hook am thanh
     index_path = os.path.join(BASE_DIR, "index.html")
     if os.path.exists(index_path):
         html = read_text(index_path)
+
+        html = re.sub(
+            r'<meta\s+name=["\']viewport["\'][^>]*>',
+            '<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />',
+            html,
+            count=1,
+            flags=re.IGNORECASE,
+        )
+
         if "__IOS_AUDIO_PATCH__" not in html:
-            audio_script = """<script type="text/javascript">
+            patch_head = """<style type="text/css">
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0 !important;
+  padding: 0 !important;
+  background: #000 !important;
+  overflow: hidden !important;
+  position: fixed;
+  inset: 0;
+  touch-action: manipulation;
+}
+#tyrano_base {
+  position: fixed !important;
+  transform-origin: 0 0 !important;
+  -webkit-transform-origin: 0 0 !important;
+  margin: 0 !important;
+}
+</style>
+<script type="text/javascript">
 /* __IOS_AUDIO_PATCH__ */
 (function() {
+  // 1. Audio patch (.ogg -> .m4a + mo khoa autoplay iOS)
   function fixOgg(url) {
     return (typeof url === "string") ? url.replace(/\\.ogg(\\?.*)?$/i, ".m4a$1") : url;
   }
@@ -421,13 +458,98 @@ def patch_ios_audio():
   }
   window.addEventListener("touchstart", unlockAudio, true);
   window.addEventListener("click", unlockAudio, true);
+
+  // 2. Auto-fit man hinh ngang cho iPhone 11 (khong cat day, tranh tai tho & thanh Home)
+  function fitIPhoneScreen() {
+    var active = document.activeElement;
+    if (active && (active.tagName === "INPUT" || active.tagName === "TEXTAREA")) {
+      return;
+    }
+    var base = document.getElementById("tyrano_base");
+    if (!base) return;
+
+    var scW = 1350;
+    var scH = 900;
+    try {
+      if (window.TYRANO && TYRANO.kag && TYRANO.kag.config) {
+        scW = parseInt(TYRANO.kag.config.scWidth, 10) || 1350;
+        scH = parseInt(TYRANO.kag.config.scHeight, 10) || 900;
+      }
+    } catch (e) {}
+
+    var vw = window.innerWidth || document.documentElement.clientWidth || 896;
+    var vh = window.innerHeight || document.documentElement.clientHeight || 414;
+    // Chua nhe mep duoi 10px cho thanh Home ao cua iPhone 11
+    var safeBottom = (vw > vh && vh <= 450) ? 10 : 0;
+    var availW = vw;
+    var availH = Math.max(200, vh - safeBottom);
+
+    var scale = Math.min(availW / scW, availH / scH);
+    var dispW = scW * scale;
+    var dispH = scH * scale;
+    var left = Math.floor((availW - dispW) / 2);
+    var top = Math.floor((availH - dispH) / 2);
+
+    base.style.width = scW + "px";
+    base.style.height = scH + "px";
+    base.style.left = left + "px";
+    base.style.top = top + "px";
+    base.style.webkitTransform = "scale(" + scale + ")";
+    base.style.transform = "scale(" + scale + ")";
+
+    try {
+      if (window.TYRANO && TYRANO.kag && TYRANO.kag.tmp) {
+        TYRANO.kag.tmp.screen_info = {
+          scale_x: scale,
+          scale_y: scale,
+          top: top,
+          left: left,
+          original_width: scW,
+          original_height: scH,
+          viewport_width: dispW,
+          viewport_height: dispH
+        };
+      }
+    } catch (e) {}
+  }
+
+  function hookTyranoFit() {
+    try {
+      if (window.tyrano && tyrano.base && !tyrano.base._kgHooked) {
+        tyrano.base._kgHooked = true;
+        tyrano.base.fitBaseSize = function() {
+          fitIPhoneScreen();
+        };
+      }
+    } catch (e) {}
+    fitIPhoneScreen();
+  }
+
+  window.addEventListener("DOMContentLoaded", function() {
+    hookTyranoFit();
+    setTimeout(hookTyranoFit, 150);
+    setTimeout(hookTyranoFit, 600);
+  });
+  window.addEventListener("load", function() {
+    hookTyranoFit();
+    setTimeout(hookTyranoFit, 300);
+  });
+  window.addEventListener("resize", function() {
+    setTimeout(hookTyranoFit, 80);
+  });
+  window.addEventListener("orientationchange", function() {
+    setTimeout(hookTyranoFit, 250);
+  });
+  document.addEventListener("focusout", function() {
+    setTimeout(fitIPhoneScreen, 250);
+  });
 })();
 </script>
 """
             if "<head>" in html:
-                html = html.replace("<head>", "<head>\n" + audio_script, 1)
+                html = html.replace("<head>", "<head>\n" + patch_head, 1)
             else:
-                html = audio_script + html
+                html = patch_head + html
             write_text(index_path, html)
 
 
@@ -437,5 +559,5 @@ if __name__ == "__main__":
     patch_words()
     patch_fix_ks()
     patch_reload_ks()
-    patch_ios_audio()
-    print("=== HOAN TAT VA KEYGATE + AM THANH IOS ===")
+    patch_ios_audio_and_screen()
+    print("=== HOAN TAT VA KEYGATE + AM THANH + MAN HINH NGANG IP11 ===")
